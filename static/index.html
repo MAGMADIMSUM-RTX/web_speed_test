@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Speed Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            text-align: center;
+        }
+        .container {
+            background-color: #f5f5f5;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            border-radius: 4px;
+            margin-top: 20px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+        .results {
+            margin-top: 30px;
+            display: flex;
+            justify-content: space-around;
+        }
+        .metric {
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            width: 45%;
+        }
+        .value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+        }
+        .label {
+            color: #666;
+            margin-top: 5px;
+        }
+        #status {
+            margin-top: 20px;
+            font-style: italic;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Web Speed Test</h1>
+        <p>Test your connection speed to the server.</p>
+        
+        <div class="results">
+            <div class="metric">
+                <div class="value" id="downloadSpeed">0.00</div>
+                <div class="label">Download (Mbps)</div>
+            </div>
+            <div class="metric">
+                <div class="value" id="uploadSpeed">0.00</div>
+                <div class="label">Upload (Mbps)</div>
+            </div>
+        </div>
+
+        <div id="status">Ready</div>
+        <button id="startBtn" onclick="startTest()">Start Speed Test</button>
+    </div>
+
+    <script>
+        const DOWNLOAD_SIZE_MB = 10;
+        const UPLOAD_SIZE_MB = 10;
+
+        function getApiUrl(path) {
+            // Check if we are running locally but not on port 8080 (e.g. file:// or VS Code Live Server)
+            const isLocalDev = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+            const isFile = window.location.protocol === 'file:';
+            const isPort8080 = window.location.port === '8080';
+
+            if (isFile || (isLocalDev && !isPort8080)) {
+                return 'http://localhost:8080' + path;
+            }
+            return path;
+        }
+
+        async function startTest() {
+            const btn = document.getElementById('startBtn');
+            const status = document.getElementById('status');
+            const downloadDisplay = document.getElementById('downloadSpeed');
+            const uploadDisplay = document.getElementById('uploadSpeed');
+
+            btn.disabled = true;
+            downloadDisplay.textContent = '0.00';
+            uploadDisplay.textContent = '0.00';
+
+            try {
+                // Download Test
+                status.textContent = 'Testing download speed...';
+                const downloadSpeed = await testDownload();
+                downloadDisplay.textContent = downloadSpeed.toFixed(2);
+
+                // Upload Test
+                status.textContent = 'Testing upload speed...';
+                const uploadSpeed = await testUpload();
+                uploadDisplay.textContent = uploadSpeed.toFixed(2);
+
+                status.textContent = 'Test completed!';
+            } catch (error) {
+                console.error(error);
+                status.textContent = 'Error: ' + error.message;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function testDownload() {
+            const startTime = performance.now();
+            
+            // Fetch 10MB file
+            const response = await fetch(getApiUrl('/api/download'));
+            if (!response.ok) throw new Error('Download failed');
+            
+            const reader = response.body.getReader();
+            let receivedLength = 0;
+            
+            while(true) {
+                const {done, value} = await reader.read();
+                if (done) break;
+                receivedLength += value.length;
+            }
+
+            const endTime = performance.now();
+            const durationInSeconds = (endTime - startTime) / 1000;
+            
+            // Calculate bits: bytes * 8
+            const bits = receivedLength * 8;
+            // Calculate Mbps: bits / 1,000,000 / seconds
+            const mbps = (bits / 1000000) / durationInSeconds;
+            
+            return mbps;
+        }
+
+        async function testUpload() {
+            // Generate random data for upload
+            const size = UPLOAD_SIZE_MB * 1024 * 1024;
+            const buffer = new Uint8Array(size);
+            // Fill with random data to prevent compression optimization
+            for (let i = 0; i < size; i++) {
+                buffer[i] = Math.random() * 256;
+            }
+
+            const startTime = performance.now();
+            
+            const response = await fetch(getApiUrl('/api/upload'), {
+                method: 'POST',
+                body: buffer,
+                headers: {
+                    'Content-Type': 'application/octet-stream'
+                }
+            });
+
+            if (!response.ok) throw new Error('Upload failed');
+
+            const endTime = performance.now();
+            const durationInSeconds = (endTime - startTime) / 1000;
+            
+            const bits = size * 8;
+            const mbps = (bits / 1000000) / durationInSeconds;
+            
+            return mbps;
+        }
+    </script>
+</body>
+</html>
